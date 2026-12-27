@@ -1,0 +1,132 @@
+esphome:
+  name: ambient-temp
+  friendly_name: "环境温度"
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          #include "driver/gpio.h"
+          gpio_config_t cfg = {};
+          cfg.pin_bit_mask = (1ULL << GPIO_NUM_12) | (1ULL << GPIO_NUM_13);
+          cfg.mode = GPIO_MODE_OUTPUT;
+          cfg.pull_down_en = GPIO_PULLDOWN_ENABLE;
+          cfg.pull_up_en = GPIO_PULLUP_DISABLE;
+          cfg.intr_type = GPIO_INTR_DISABLE;
+          gpio_config(&cfg);
+          gpio_set_level(GPIO_NUM_12, 0);
+          gpio_set_level(GPIO_NUM_13, 0);
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [captive_portal]
+
+esp32:
+  board: esp32c3-devkitm-1
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+
+improv_serial:
+
+api:
+
+ota:
+  - platform: esphome
+  - platform: web_server
+
+wifi:
+  ap:
+    ssid: "环境温度配网"
+
+captive_portal:
+
+improv_ble:
+  authorizer: none
+
+web_server:
+  port: 80
+  version: 3
+  local: false
+  js_url: ""
+  js_include: ui.js
+
+
+switch:
+  - platform: factory_reset
+    name: "恢复出厂设置"
+    id: factory_reset_switch
+    entity_category: config
+
+binary_sensor:
+  - platform: gpio
+    pin:
+      number: GPIO9
+      inverted: true
+      mode:
+        input: true
+        pullup: true
+    name: "BOOT按钮"
+    internal: true
+    on_multi_click:
+      - timing:
+          - ON for at least 5s
+        then:
+          - switch.turn_on: factory_reset_switch
+
+number:
+  - platform: template
+    name: "温差"
+    id: temp_offset
+    min_value: 0
+    max_value: 30
+    step: 0.1
+    initial_value: 13.0
+    restore_value: true
+    optimistic: true
+    unit_of_measurement: "°C"
+    entity_category: config
+
+sensor:
+  - platform: internal_temperature
+    name: "芯片温度"
+    id: chip_temp
+    update_interval: 5s
+    filters:
+      - sliding_window_moving_average:
+          window_size: 12
+          send_every: 1
+
+  - platform: template
+    name: "估算环境温度"
+    id: ambient_temp
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: 5s
+    lambda: |-
+      static float ema = NAN;
+      float v = id(chip_temp).state - id(temp_offset).state;
+      if (isnan(ema)) ema = v;
+      ema += (v - ema) * 0.2f;
+      return ema;
+
+interval:
+  - interval: 10s
+    then:
+      - lambda: |-
+          #include "driver/gpio.h"
+          gpio_config_t cfg = {};
+          cfg.pin_bit_mask = (1ULL << GPIO_NUM_12) | (1ULL << GPIO_NUM_13);
+          cfg.mode = GPIO_MODE_OUTPUT;
+          cfg.pull_down_en = GPIO_PULLDOWN_ENABLE;
+          cfg.pull_up_en = GPIO_PULLUP_DISABLE;
+          cfg.intr_type = GPIO_INTR_DISABLE;
+          gpio_config(&cfg);
+          gpio_set_level(GPIO_NUM_12, 0);
+          gpio_set_level(GPIO_NUM_13, 0);
